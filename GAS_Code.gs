@@ -1060,8 +1060,9 @@ function autoTriggerDailyNews() {
   const GITHUB_PAT = props.getProperty('GITHUB_PAT') || props.getProperty('GITHUB_TOKEN');
   
   if (!GITHUB_PAT) {
-    Logger.log('❌ 오류: GITHUB_PAT 또는 GITHUB_TOKEN이 스크립트 속성에 설정되지 않았습니다.');
-    return;
+    const msg = '❌ 오류: GITHUB_PAT 또는 GITHUB_TOKEN이 스크립트 속성에 설정되지 않았습니다.';
+    Logger.log(msg);
+    throw new Error(msg);
   }
 
   const url = 'https://api.github.com/repos/ktm9898/ai_news_briefing/actions/workflows/collect.yml/dispatches';
@@ -1075,16 +1076,37 @@ function autoTriggerDailyNews() {
     muteHttpExceptions: true
   };
 
-  try {
-    const response = UrlFetchApp.fetch(url, options);
-    const code = response.getResponseCode();
-    if (code >= 200 && code < 300) {
-      Logger.log('✅ GitHub Actions 뉴스 수집 파이프라인 트리거 성공!');
-    } else {
-      Logger.log('❌ GitHub API 오류 (' + code + '): ' + response.getContentText());
+  const maxRetries = 3;
+  let lastError = '';
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const response = UrlFetchApp.fetch(url, options);
+      const code = response.getResponseCode();
+      if (code >= 200 && code < 300) {
+        Logger.log('✅ GitHub Actions 뉴스 수집 파이프라인 트리거 성공! (시도 ' + attempt + '/' + maxRetries + ')');
+        return;
+      }
+
+      lastError = 'GitHub API 오류 (' + code + '): ' + response.getContentText();
+      Logger.log('❌ ' + lastError + ' (시도 ' + attempt + '/' + maxRetries + ')');
+
+      // 401/403/404 등 인증·권한·경로 오류는 재시도해도 해결되지 않으므로 즉시 실패 처리
+      if (code >= 400 && code < 500 && code !== 429) {
+        break;
+      }
+    } catch (err) {
+      lastError = 'GitHub Actions 요청 실패: ' + err.toString();
+      Logger.log('❌ ' + lastError + ' (시도 ' + attempt + '/' + maxRetries + ')');
     }
-  } catch (err) {
-    Logger.log('❌ GitHub Actions 요청 실패: ' + err.toString());
+
+    if (attempt < maxRetries) {
+      Logger.log('⏳ 10초 후 재시도합니다...');
+      Utilities.sleep(10000);
+    }
   }
+
+  // 최종 실패 시 예외를 발생시켜 GAS 실패 기록 및 이메일 알림 트리거
+  throw new Error('autoTriggerDailyNews 최종 실패: ' + lastError);
 }
 
