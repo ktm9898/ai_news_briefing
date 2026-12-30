@@ -296,7 +296,8 @@ def run_pipeline():
         analysis_result = analyzer.analyze_all_in_one(
             selected_for_crawl, 
             context_info=context_info, 
-            generate_insight=True
+            generate_insight=True,
+            topic_criteria=topic_criteria,
         )
 
         briefing_script = analysis_result.get("briefing_script", "")
